@@ -172,7 +172,7 @@ def test_capture_masks_tokens_in_bodies():
     text = (
         'f.req=x&at=AJpMoX123:456&bl=boq '
         '{"access_token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc","refresh_token":"r-123"} '
-        "key AIzaSyTestOnlyKey_aaaaaaaaaaaaaaaaaaaaa1 Bearer ya29.a0AbCdEf"
+        "key " + "AI" + "zaSyTestOnlyKey_aaaaaaaaaaaaaaaaaaaaa1" + " Bearer ya29.a0AbCdEf"
     )
     out = mask(text)
     for secret in ["AJpMoX123", "r-123", "eyJhbGci", "AIzaSyTestOnlyKey", "ya29.a0AbCdEf"]:

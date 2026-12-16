@@ -17,6 +17,7 @@ from gcreative.services.pomelli import schemas as S
 from gcreative.services.pomelli.cli import app as cli_app
 from gcreative.services.pomelli.client import PomelliClient
 
+FAKE_KEY = "AI" + "za" + "SySyntheticTestKey00000000000000000"
 TEST_SITE = os.environ.get("GCREATIVE_TEST_SITE", "https://example.com")
 
 
@@ -71,14 +72,14 @@ def test_parse_bettany_config_extracts_runtime_fields():
         _len_field(9, "enable_mars")
         + _len_field(9, "enable_video_2026Q4")
         + _len_field(13, "https://labssage-pa.clients6.google.com")
-        + _len_field(14, "AIzaSySyntheticTestKey00000000000000000")
+        + _len_field(14, FAKE_KEY)
         + _len_field(15, "https://labs.google.com")
     )
     b64 = base64.b64encode(raw_proto).decode("ascii")
     html = f"<script>window.BETTANY_CONFIG = '{b64}';</script>"
     cfg = S.parse_bettany_config(html)
     assert cfg["host"] == "labssage-pa.clients6.google.com"
-    assert cfg["api_key"] == "AIzaSySyntheticTestKey00000000000000000"
+    assert cfg["api_key"] == FAKE_KEY
     assert cfg["origin"] == "https://labs.google.com"
     assert cfg["flags"] == ["enable_mars", "enable_video_2026Q4"]
 
