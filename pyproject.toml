@@ -1,0 +1,72 @@
+[project]
+name = "google-creative-cli"
+dynamic = ["version"]
+description = "Unofficial CLI and MCP server for Google Flow (Veo, Nano Banana), Flow Music (Lyria), AI Studio (Gemini) and Pomelli. One browser login, no API key."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Munir Adas" }]
+keywords = [
+    "mcp", "mcp-server", "model-context-protocol", "claude", "claude-code", "cli",
+    "google-flow", "veo", "nano-banana", "flow-music", "lyria", "ai-music", "music-generation",
+    "ai-studio", "gemini", "pomelli", "google-labs", "ai-video", "text-to-video", "image-generation",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+dependencies = [
+    "httpx>=0.28",
+    "typer>=0.15",
+    "fastmcp>=4.2",
+    "websockets>=14",
+    "playwright>=1.50",
+]
+
+[project.urls]
+Homepage = "https://github.com/munirad7s/google-creative-cli"
+Issues = "https://github.com/munirad7s/google-creative-cli/issues"
+Security = "https://github.com/munirad7s/google-creative-cli/security/policy"
+
+[project.scripts]
+gcreative = "gcreative.cli.main:app"
+gcreative-mcp = "gcreative.mcp.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/gcreative/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "docs", "README.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "pyproject.toml", "uv.lock"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gcreative"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: calls Google with the saved login (run with -m live)"]
+addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+ignore = ["B008", "PYI034"]
