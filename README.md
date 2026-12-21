@@ -110,8 +110,9 @@ Claude Desktop, Cursor, Windsurf and other clients with a JSON config:
 `GCREATIVE_MCP_SERVICES=flow,music`. Tools that spend credits, publish something or cannot be undone say so
 in their description, so the client can ask first.
 
-[Glama](https://glama.ai/mcp/servers/munirad7s/google-creative-cli) lists the server with its tools and
-quality score.
+The server is in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.munirad7s/google-creative-cli)
+as `io.github.munirad7s/google-creative-cli`, and [Glama](https://glama.ai/mcp/servers/munirad7s/google-creative-cli)
+lists it with its tools and quality score.
 
 ## Listen
 
