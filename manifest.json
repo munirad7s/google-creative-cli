@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/dist/mcpb-manifest.schema.json",
+  "manifest_version": "0.4",
+  "name": "gcreative",
+  "display_name": "gcreative",
+  "version": "0.1.0",
+  "description": "Unofficial MCP server for Google Flow, Flow Music, AI Studio and Pomelli, with your own Google login",
+  "long_description": "Make Veo 3.1 videos and Nano Banana images in Google Flow, Lyria 4 songs in Flow Music, AI Studio Build apps and Pomelli marketing campaigns from Claude, using your own Google account. No API key.\n\nSign in once before the first use: `uvx --from git+https://github.com/munirad7s/google-creative-cli gcreative login` opens Chrome; afterwards no browser is needed. Creating media spends credits on that Google service. Not affiliated with Google.",
+  "author": {
+    "name": "Munir Adas",
+    "url": "https://github.com/munirad7s"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/munirad7s/google-creative-cli"
+  },
+  "homepage": "https://github.com/munirad7s/google-creative-cli",
+  "documentation": "https://github.com/munirad7s/google-creative-cli#readme",
+  "support": "https://github.com/munirad7s/google-creative-cli/issues",
+  "icon": "assets/icon.png",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/gcreative/mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "--frozen", "--no-dev", "gcreative-mcp"],
+      "env": {
+        "GCREATIVE_MCP_MODE": "${user_config.mode}",
+        "GCREATIVE_PROFILE": "${user_config.profile}"
+      }
+    }
+  },
+  "tools": [
+    {"name": "gcreative_actions", "description": "Search every Flow, Flow Music, AI Studio and Pomelli action"},
+    {"name": "gcreative_describe", "description": "Show the arguments of one action"},
+    {"name": "gcreative_run", "description": "Run one action, such as music_song_generate or flow_generation_start"},
+    {"name": "auth_status", "description": "Which Google account is saved and which services it can use"},
+    {"name": "auth_refresh", "description": "Renew the saved login"}
+  ],
+  "tools_generated": true,
+  "user_config": {
+    "mode": {
+      "type": "string",
+      "title": "Tool mode",
+      "description": "compact publishes five tools that search and run every action; full publishes all 404 tools",
+      "default": "compact",
+      "required": false
+    },
+    "profile": {
+      "type": "string",
+      "title": "Login profile",
+      "description": "Saved login profile from gcreative login --profile",
+      "default": "default",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "linux"],
+    "runtimes": {
+      "python": ">=3.12"
+    }
+  },
+  "keywords": ["google-flow", "veo", "nano-banana", "flow-music", "lyria", "ai-studio", "gemini", "pomelli", "ai-video", "ai-music"],
+  "license": "MIT"
+}

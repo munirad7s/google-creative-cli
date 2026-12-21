@@ -43,7 +43,8 @@ uv tool install git+https://github.com/munirad7s/google-creative-cli
 ```
 
 `pipx install git+https://github.com/munirad7s/google-creative-cli` works too. Playback needs [mpv](https://mpv.io).
-Once v0.1.0 is on PyPI, `uv tool install google-creative-cli` will work as well.
+Once the package is on PyPI, `uv tool install google-creative-cli` will work as well. For Claude Desktop,
+Claude Code and Gemini CLI there are one-step installs below.
 
 ## Sign in
 
@@ -69,7 +70,17 @@ The MCP server publishes all 404 tools (about 41,000 tokens of descriptions). Mo
 **compact mode**: five tools (`gcreative_actions`, `gcreative_describe`, `gcreative_run`, `auth_status`,
 `auth_refresh`) that search and run the same actions.
 
-Claude Code:
+Sign in with `gcreative login` first. Without the command line tool installed:
+`uvx --from git+https://github.com/munirad7s/google-creative-cli gcreative login`. The one-step installs
+below need [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the server in compact mode.
+
+| Client | One-step install |
+|---|---|
+| Claude Desktop | Download `gcreative-<version>.mcpb` from the [latest release](https://github.com/munirad7s/google-creative-cli/releases/latest) and open it |
+| Claude Code | `/plugin install gcreative --marketplace munirad7s/google-creative-cli` |
+| Gemini CLI | `gemini extensions install https://github.com/munirad7s/google-creative-cli` |
+
+With the command line tool installed, Claude Code:
 
 ```bash
 claude mcp add --scope user gcreative -e GCREATIVE_MCP_MODE=compact -- gcreative-mcp

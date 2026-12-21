@@ -1,0 +1,22 @@
+{
+  "name": "gcreative",
+  "version": "0.1.0",
+  "description": "Unofficial MCP server for Google Flow (Veo 3.1, Nano Banana), Flow Music (Lyria 4), AI Studio and Pomelli with your own Google login. No API key.",
+  "author": {
+    "name": "Munir Adas",
+    "url": "https://github.com/munirad7s"
+  },
+  "homepage": "https://github.com/munirad7s/google-creative-cli",
+  "repository": "https://github.com/munirad7s/google-creative-cli",
+  "license": "MIT",
+  "keywords": ["gcreative", "google-flow", "veo", "nano-banana", "flow-music", "lyria", "ai-studio", "pomelli"],
+  "mcpServers": {
+    "gcreative": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--no-dev", "gcreative-mcp"],
+      "env": {
+        "GCREATIVE_MCP_MODE": "compact"
+      }
+    }
+  }
+}

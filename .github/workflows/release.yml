@@ -16,15 +16,45 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
+      - name: Tag matches the package version
+        run: test "${GITHUB_REF_NAME#v}" = "$(uv run python -c 'import gcreative; print(gcreative.__version__)')"
       - run: uv run pytest
       - run: uv build
+      - name: Build the MCP bundle
+        run: npx --yes @anthropic-ai/mcpb@2.1.2 pack . "dist/gcreative-${GITHUB_REF_NAME#v}.mcpb"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
 
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Create the GitHub release with the bundle and the Python packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          printf '%s\n' \
+            "Claude Desktop: download gcreative-${version}.mcpb and open it." \
+            "Claude Code: /plugin install gcreative --marketplace ${GITHUB_REPOSITORY}" \
+            "Gemini CLI: gemini extensions install https://github.com/${GITHUB_REPOSITORY}" \
+            "Command line: uv tool install git+https://github.com/${GITHUB_REPOSITORY}@${GITHUB_REF_NAME}" \
+            "" \
+            "Sign in once with gcreative login before the first use. See the README for everything else." > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md
+
   publish:
     needs: build
+    if: vars.PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -34,10 +64,13 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Keep only the Python packages
+        run: rm -f dist/*.mcpb
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   registry:
-    needs: publish
+    needs: [github-release, publish]
+    if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -63,21 +96,14 @@ jobs:
             "$archive"
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
-      - name: Wait until PyPI serves the version in server.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Write server.json for the packages this release published
         timeout-minutes: 10
-        run: |
-          python3 - <<'PY'
-          import json, time, urllib.error, urllib.request
-          package = json.load(open("server.json"))["packages"][0]
-          url = f"https://pypi.org/pypi/{package['identifier']}/{package['version']}/json"
-          while True:
-              try:
-                  urllib.request.urlopen(url, timeout=10)
-                  break
-              except urllib.error.HTTPError as error:
-                  if error.code != 404:
-                      raise
-                  time.sleep(15)
-          PY
+        env:
+          PYPI_PUBLISH: ${{ vars.PYPI_PUBLISH }}
+        run: python3 .github/release_server_json.py
       - run: ./mcp-publisher login github-oidc
       - run: ./mcp-publisher publish

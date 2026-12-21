@@ -151,3 +151,7 @@ if _compact:
 def main() -> None:
     safety.untrusted()
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()
