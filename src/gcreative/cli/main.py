@@ -75,6 +75,14 @@ def profiles():
     run(lambda: [{"name": n, "email": store.load(n).email} for n in store.list_profiles()])
 
 
+@app.command()
+def mcp():
+    """Start the MCP server on stdio for MCP clients (the same server as gcreative-mcp)."""
+    from gcreative.mcp import server
+
+    server.main()
+
+
 @app.command(hidden=True)
 def capture(
     url: str,

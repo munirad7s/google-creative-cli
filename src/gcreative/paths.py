@@ -36,4 +36,4 @@ def downloads_dir() -> Path:
 
 
 def active_profile() -> str:
-    return os.environ.get("GCREATIVE_PROFILE", "default")
+    return os.environ.get("GCREATIVE_PROFILE") or "default"

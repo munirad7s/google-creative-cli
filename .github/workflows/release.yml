@@ -35,3 +35,49 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.41
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - name: Wait until PyPI serves the version in server.json
+        timeout-minutes: 10
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.error, urllib.request
+          package = json.load(open("server.json"))["packages"][0]
+          url = f"https://pypi.org/pypi/{package['identifier']}/{package['version']}/json"
+          while True:
+              try:
+                  urllib.request.urlopen(url, timeout=10)
+                  break
+              except urllib.error.HTTPError as error:
+                  if error.code != 404:
+                      raise
+                  time.sleep(15)
+          PY
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

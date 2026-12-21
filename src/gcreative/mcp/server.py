@@ -77,7 +77,7 @@ class _IdGuard:
 
 
 _PATH_IDS = {"music"}
-_enabled = {k.strip() for k in os.environ.get("GCREATIVE_MCP_SERVICES", ",".join(SERVICES)).split(",") if k.strip()}
+_enabled = {k.strip() for k in (os.environ.get("GCREATIVE_MCP_SERVICES") or ",".join(SERVICES)).split(",") if k.strip()}
 _compact = os.environ.get("GCREATIVE_MCP_MODE", "full") == "compact"
 _actions = _Collector()
 

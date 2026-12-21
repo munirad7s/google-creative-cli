@@ -8,6 +8,9 @@ Pomelli by Google Labs (marketing campaigns). Sign in once in Chrome. No API key
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)
 ![MCP server](https://img.shields.io/badge/MCP-server-black.svg)
+[![Glama MCP server score](https://glama.ai/mcp/servers/munirad7s/google-creative-cli/badges/score.svg)](https://glama.ai/mcp/servers/munirad7s/google-creative-cli)
+
+<!-- mcp-name: io.github.munirad7s/google-creative-cli -->
 
 ```bash
 gcreative login                                        # once, in Chrome
@@ -36,12 +39,11 @@ under [`docs/services/`](docs/services).
 Needs Python 3.12+, Google Chrome (or Chromium) and Linux or macOS. Windows is not supported yet.
 
 ```bash
-uv tool install google-creative-cli          # from PyPI
-# or straight from GitHub:
 uv tool install git+https://github.com/munirad7s/google-creative-cli
 ```
 
-`pipx install google-creative-cli` works too. Playback needs [mpv](https://mpv.io).
+`pipx install git+https://github.com/munirad7s/google-creative-cli` works too. Playback needs [mpv](https://mpv.io).
+Once v0.1.0 is on PyPI, `uv tool install google-creative-cli` will work as well.
 
 ## Sign in
 
@@ -93,8 +95,12 @@ Claude Desktop, Cursor, Windsurf and other clients with a JSON config:
 }
 ```
 
-To publish only some services in full instead: `GCREATIVE_MCP_SERVICES=flow,music`. Tools that spend
-credits, publish something or cannot be undone say so in their description, so the client can ask first.
+`gcreative mcp` starts the same server as `gcreative-mcp`. To publish only some services in full instead:
+`GCREATIVE_MCP_SERVICES=flow,music`. Tools that spend credits, publish something or cannot be undone say so
+in their description, so the client can ask first.
+
+[Glama](https://glama.ai/mcp/servers/munirad7s/google-creative-cli) lists the server with its tools and
+quality score.
 
 ## Listen
 
