@@ -14,7 +14,7 @@ user's own Google login, saved once from a Chrome window. There is no API key.
 1. Install the command line tool and the server:
 
    ```bash
-   uv tool install git+https://github.com/munirad7s/google-creative-cli
+   uv tool install google-creative-cli
    ```
 
 2. Ask the user to sign in. This opens a Chrome window, and only the user can type their Google password:

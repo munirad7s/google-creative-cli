@@ -39,12 +39,12 @@ under [`docs/services/`](docs/services).
 Needs Python 3.12+, Google Chrome (or Chromium) and Linux or macOS. Windows is not supported yet.
 
 ```bash
-uv tool install git+https://github.com/munirad7s/google-creative-cli
+uv tool install google-creative-cli
 ```
 
-`pipx install git+https://github.com/munirad7s/google-creative-cli` works too. Playback needs [mpv](https://mpv.io).
-Once the package is on PyPI, `uv tool install google-creative-cli` will work as well. For Claude Desktop,
-Claude Code and Gemini CLI there are one-step installs below.
+`pipx install google-creative-cli` works too, and `uv tool install git+https://github.com/munirad7s/google-creative-cli`
+installs the latest code from GitHub. Playback needs [mpv](https://mpv.io). For Claude Desktop, Claude Code and
+Gemini CLI there are one-step installs below.
 
 ## Sign in
 
@@ -71,7 +71,7 @@ The MCP server publishes all 404 tools (about 41,000 tokens of descriptions). Mo
 `auth_refresh`) that search and run the same actions.
 
 Sign in with `gcreative login` first. Without the command line tool installed:
-`uvx --from git+https://github.com/munirad7s/google-creative-cli gcreative login`. The one-step installs
+`uvx --from google-creative-cli gcreative login`. The one-step installs
 below need [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the server in compact mode.
 
 | Client | One-step install |

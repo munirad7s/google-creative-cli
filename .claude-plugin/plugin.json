@@ -1,6 +1,6 @@
 {
   "name": "gcreative",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unofficial MCP server for Google Flow (Veo 3.1, Nano Banana), Flow Music (Lyria 4), AI Studio and Pomelli with your own Google login. No API key.",
   "author": {
     "name": "Munir Adas",

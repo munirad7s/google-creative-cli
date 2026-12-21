@@ -3,9 +3,9 @@
   "manifest_version": "0.4",
   "name": "gcreative",
   "display_name": "gcreative",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unofficial MCP server for Google Flow, Flow Music, AI Studio and Pomelli, with your own Google login",
-  "long_description": "Make Veo 3.1 videos and Nano Banana images in Google Flow, Lyria 4 songs in Flow Music, AI Studio Build apps and Pomelli marketing campaigns from Claude, using your own Google account. No API key.\n\nSign in once before the first use: `uvx --from git+https://github.com/munirad7s/google-creative-cli gcreative login` opens Chrome; afterwards no browser is needed. Creating media spends credits on that Google service. Not affiliated with Google.",
+  "long_description": "Make Veo 3.1 videos and Nano Banana images in Google Flow, Lyria 4 songs in Flow Music, AI Studio Build apps and Pomelli marketing campaigns from Claude, using your own Google account. No API key.\n\nSign in once before the first use: `uvx --from google-creative-cli gcreative login` opens Chrome; afterwards no browser is needed. Creating media spends credits on that Google service. Not affiliated with Google.",
   "author": {
     "name": "Munir Adas",
     "url": "https://github.com/munirad7s"
