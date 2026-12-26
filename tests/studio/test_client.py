@@ -425,6 +425,17 @@ def test_copy_dialog_and_attachment_controls(monkeypatch, tmp_path):
     page.locator.return_value.first.set_input_files.assert_called_with([str(attachment)])
 
 
+def test_prompt_box_and_mode_button():
+    page = Mock()
+    ui._prompt_box(page)
+    assert "div.prompt-textarea[contenteditable]" in page.locator.call_args.args[0]
+    ui._configure(page, True, "", "", "max", None)
+    current = page.get_by_role.call_args.kwargs["name"]
+    assert all(current.search(text) for text in ("Default keyboard_arrow_down", "Plan", "MAX"))
+    page.get_by_role.return_value.first.press.assert_called_once_with("Enter")
+    page.locator.return_value.get_by_role.assert_called_once_with("button", name="Max", exact=True)
+
+
 def test_keys_and_rejection(monkeypatch):
     monkeypatch.delenv("GCREATIVE_STUDIO_CLIENT_KEY", raising=False)
     with pytest.raises(GCreativeError):

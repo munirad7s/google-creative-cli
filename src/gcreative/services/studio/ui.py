@@ -37,6 +37,13 @@ def _payload(response):
         raise GCreativeError("Unexpected Studio response. Check recent apps before retrying.") from None
 
 
+def _prompt_box(page):
+    # The chat inside an app uses the same editable block as the start page; it was a textarea before.
+    return page.locator(
+        "div.prompt-textarea[contenteditable]:visible, textarea.cdk-textarea-autosize:visible"
+    ).first
+
+
 def _configure(page, existing, model, framework, mode, attachments):
     if model or framework:
         if existing:
@@ -51,8 +58,11 @@ def _configure(page, existing, model, framework, mode, attachments):
                 ).click()
         page.keyboard.press("Escape")
     if mode != "default":
-        page.get_by_role("button", name=re.compile(r"^Default\b", re.IGNORECASE)).first.click()
+        # The button carries the current mode, and a notice at the bottom edge can cover it for the mouse.
+        current = re.compile(r"^(Default|Plan|Max)\b", re.IGNORECASE)
+        page.get_by_role("button", name=current).first.press("Enter")
         page.locator(".cdk-overlay-pane").get_by_role("button", name=mode.title(), exact=True).click()
+        page.keyboard.press("Escape")
     if attachments:
         page.locator("input.add-menu-file-input").first.set_input_files(attachments)
 
@@ -121,11 +131,7 @@ def submit(
                 dialog.get_by_role("button", name=re.compile(r"^(Remix app|Apply)$")).click()
             else:
                 stage = "loading the editor"
-                box = (
-                    page.locator("textarea.cdk-textarea-autosize:visible").first
-                    if app_id
-                    else page.locator("div.prompt-textarea[contenteditable]").first
-                )
+                box = _prompt_box(page)
                 box.wait_for()
                 if app_id and not ready:
                     page.wait_for_event(
