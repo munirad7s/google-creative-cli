@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from gcreative.errors import GCreativeError, ProfileBusy
+from gcreative.errors import GCreativeError, ProfileBusy, RpcError
 from gcreative.services.studio import handover, ui
 from gcreative.services.studio.client import StudioClient
 from gcreative.services.studio.protocol import progress, turn
@@ -73,6 +73,7 @@ class Studio:
 
     def __init__(self):
         self.rows, self.apps, self.on_poll, self.polls = list(FIRST), [APP], None, 0
+        self.just_finished = False
 
     def call(self, method, args=None, **_):
         if method == "GetApplet":
@@ -83,6 +84,10 @@ class Studio:
         if method == "LoadCodeAssistantInteractionHistory":
             self.poll()
             return [None, self.rows[-args[1] :]]
+        if method == "SendAgentFollowUpMessage":
+            if self.just_finished:
+                raise RpcError("Studio SendAgentFollowUpMessage failed (HTTP 400).", 400)
+            return ["note-1"]
         assert method == "ListCodeAssistantOfflineGenerations", method
         return []
 
@@ -122,6 +127,19 @@ def test_a_follow_up_is_recognised_although_the_chat_keeps_its_id(studio, monkey
     monkeypatch.setattr(ui, "submit", accepted)
     result = studio.chat_send(APP, "now really")
     assert result["generation_id"] == "job" and result["status"] == "submitted" and "warning" not in result
+    assert studio.opened == []
+
+
+def test_a_working_builder_gets_the_message_without_browser_and_click(studio, monkeypatch):
+    submit = Mock(return_value={"app_id": APP, "generation_id": "job", "trajectory_id": "chat"})
+    monkeypatch.setattr(ui, "submit", submit)
+    studio.studio.rows += FOLLOW_UP
+    result = studio.chat_send(APP, "one more thing")
+    assert (result["status"], result["message_id"], result["generation_id"]) == ("queued", "note-1", "job")
+    submit.assert_not_called()
+    studio.studio.just_finished = True
+    assert studio.chat_send(APP, "one more thing")["status"] == "submitted"
+    submit.assert_called_once()
     assert studio.opened == []
 
 
@@ -187,6 +205,7 @@ def test_own_window_open_and_login_expired(studio, monkeypatch):
     monkeypatch.setattr(studio, "app_get", Mock(side_effect=ProfileBusy("A Chrome window is open")))
     result = studio.chat_send(APP, "change")
     assert result["status"] == "needs_click" and prompt_in(studio.opened[0]) == "change"
+    assert "cannot be watched" in result["next"]
     with pytest.raises(ProfileBusy):
         studio.chat_send(APP, "x" * 20000)
 

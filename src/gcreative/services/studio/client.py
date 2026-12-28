@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 from gcreative import paths
-from gcreative.errors import AuthExpired, GCreativeError, ProfileBusy
+from gcreative.errors import AuthExpired, GCreativeError, ProfileBusy, RpcError
 from gcreative.session import GoogleSession
 
 from . import handover, ui
@@ -716,13 +716,14 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
             )
             + (f"\nWaiting up to {wait_click} seconds for it." if started and wait_click > 0 else "")
         )
-        note = ""
+        unwatched = " The start cannot be watched from here while that window is open."
+        note = "" if started else unwatched
         deadline = time.monotonic() + max(0, wait_click)
         while started and wait_click > 0:
             try:
                 result = started()
             except (ProfileBusy, AuthExpired):
-                note = " The start cannot be watched from here while that window is open."
+                note = unwatched
                 break
             except (GCreativeError, httpx.HTTPError):
                 result = None  # a hiccup of the network or the service; the person may be about to click
@@ -760,6 +761,18 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         before = "".join(step + ", then " for step in choose)
         step = f"{before}press Send (the black arrow).{extra}"
         return step[0].upper() + step[1:]
+
+    def _to_running_builder(self, app_id, events, prompt):
+        """Put a message into the queue of a builder that is working. None if it is not, or has just finished."""
+        generation_id = next((e["generation_id"] for e in reversed(events) if e["generation_id"]), "")
+        turns = [e for e in events if e["generation_id"] == generation_id]
+        if not generation_id or progress(turns, time.time()) != "running":
+            return None
+        try:
+            queued = self.queue_send(app_id, generation_id, prompt)
+        except RpcError:
+            return None
+        return {**queued, "url": app_url(app_id), "status": "queued"}
 
     def _send_in_app(self, app_id, prompt, attachments, wait_click, model, mode):
         text = self._into_app(app_id, prompt, attachments)
@@ -884,9 +897,10 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         wait_click: int = 120,
     ) -> dict:
         """Edit a hosted app you own with a prompt, optionally in a new chat with local attachments.
-        If Google refuses the automatic way, the app opens in your own Chrome with the message filled in (long
-        texts and files are stored in the app) and this waits up to wait_click seconds for your click on Send;
-        without it the status is needs_click. While the builder works, queue send needs no click.
+        While the builder is working, the message goes into its queue (status queued). Otherwise, if Google refuses
+        the automatic way, the app opens in your own Chrome with the message filled in (long texts and files are
+        stored in the app) and this waits up to wait_click seconds for your click on Send; without it the status
+        is needs_click.
         Uses free Build quota, no credit purchase. Poll by returned IDs."""
         ui.check(model, "", mode)
         nonempty(prompt)
@@ -896,12 +910,16 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
             _require_owner(app, app_id)
             if not app["can_edit"]:
                 raise GCreativeError("Copy the read-only app before editing.")
-            since = self._newest(app_id)
+            events = self.chat_history(app_id)
+            since = max(map(when, events), default=(0, 0))
         except ProfileBusy:
             # Their own window is open and only Chrome can renew this login: use that window, unwatched.
             if attachments or not handover.fits(page, prompt):
                 raise
             return self._hand_over(page, prompt, None, 0, self._click(model, mode))
+        queued = None if attachments or new_chat or model else self._to_running_builder(app_id, events, prompt)
+        if queued:
+            return queued
         try:
             result = ui.submit(
                 self.profile,

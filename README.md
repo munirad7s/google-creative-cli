@@ -153,7 +153,7 @@ If Google does not accept that page either (AI Studio often answers 403), you ar
 your prompt filled in, wait until you have pressed Send, and go on with the IDs as usual. Long prompts and
 attachments are stored in the app as files first. Without a screen you get the prepared address to open
 anywhere. `--wait-click 0` does not wait and returns `"status": "needs_click"`. While the builder is working,
-`studio queue send` passes on further instructions without a browser and without a click.
+`studio chat send` puts further instructions straight into its queue: no browser, no click.
 
 | Service | Plain HTTP | Through a Chrome page |
 |---|---|---|
