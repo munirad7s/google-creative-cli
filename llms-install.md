@@ -26,7 +26,7 @@ user's own Google login, saved once from a Chrome window. There is no API key.
    For Flow Music, which has its own login, the user also runs `gcreative login --service music`.
    Never ask the user for their password, cookies or tokens, and never read or copy files under `~/.gcreative`.
 
-3. Add the server to the MCP settings. Compact mode publishes five tools that search and run all 404 actions:
+3. Add the server to the MCP settings. Compact mode publishes five tools that search and run all 413 actions:
 
    ```json
    {

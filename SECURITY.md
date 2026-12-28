@@ -8,6 +8,7 @@ gcreative holds the keys to your Google account. Read this before you install it
 |---|---|---|
 | Google cookies and the Flow Music session | `~/.gcreative/profiles/<profile>/auth.json` | file mode 600, folder 700 |
 | Chrome profile used for sign-in | `~/.gcreative/chrome-profiles/<profile>` | Chrome's own storage |
+| Notes on agent runs (IDs and file hashes, no content) | `~/.gcreative/studio-agents` | folder 700 |
 | Downloads | `~/.gcreative/downloads` (or `GCREATIVE_DOWNLOADS`) | folder 700 when the tool creates it |
 | Playback socket (mpv) | `~/.gcreative/mpv.sock` | inside the 700 folder |
 
@@ -18,6 +19,10 @@ the cookies.
 
 Cookies keep their secure flag and expiry, every request goes over HTTPS (also after redirects), and the
 Flow Music token is only sent to Flow Music's own API host. The tool has no telemetry.
+
+A Gemini API key (only needed for `studio agent` and `studio app build`) is read from the environment or from
+the file you name, never stored and never shown, also not in error messages. It is sent to Google's API hosts
+only, not to the storage address a download is redirected to.
 
 ## Known limits
 
@@ -39,7 +44,10 @@ Flow Music token is only sent to Flow Music's own API host. The tool has no tele
 
 Some Google steps are protected by reCAPTCHA or a similar attestation. gcreative never solves, fakes,
 replays or bypasses those checks. It runs those steps in a real Chrome page on your profile instead, as you
-would by hand. Pull requests that work around such checks will not be accepted.
+would by hand. If Google does not accept that page, the tool opens an ordinary Chrome window with everything
+filled in and leaves the click to you; it does not click there itself. Work that has to run without a person
+goes through Google's official Gemini API instead. Pull requests that work around such checks will not be
+accepted.
 
 ## Reporting a vulnerability
 

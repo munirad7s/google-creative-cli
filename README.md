@@ -21,7 +21,7 @@ gcreative pomelli campaign create ...                  # a social media campaign
 gcreative studio file read <app-id> src/App.tsx        # code of an AI Studio Build app
 ```
 
-410 commands, every one also available as an MCP tool for Claude Code, Claude Desktop, Cursor, Codex,
+419 commands, every one also available as an MCP tool for Claude Code, Claude Desktop, Cursor, Codex,
 Gemini CLI or any other MCP client. Each command explains itself with `--help`; each service has a document
 under [`docs/services/`](docs/services).
 
@@ -66,7 +66,7 @@ the login on a schedule: `*/30 * * * * gcreative refresh`.
 
 ## Use with Claude, Cursor, Codex and other MCP clients
 
-The MCP server publishes all 404 tools (about 41,000 tokens of descriptions). Most clients do better with
+The MCP server publishes all 413 tools (about 42,000 tokens of descriptions). Most clients do better with
 **compact mode**: five tools (`gcreative_actions`, `gcreative_describe`, `gcreative_run`, `auth_status`,
 `auth_refresh`) that search and run the same actions.
 
@@ -155,6 +155,26 @@ attachments are stored in the app as files first. Without a screen you get the p
 anywhere. `--wait-click 0` does not wait and returns `"status": "needs_click"`. While the builder is working,
 `studio chat send` puts further instructions straight into its queue: no browser, no click.
 
+### Building without any click
+
+The Build tab of AI Studio only accepts a start from a person, and this tool does not get around that. Google
+offers its building agent (Antigravity, on the same Gemini models) officially through the
+[Gemini API](https://ai.google.dev/gemini-api/docs/antigravity-agent) as well, and there nobody has to click:
+
+```bash
+export GEMINI_API_KEY=...                       # or GCREATIVE_GEMINI_KEY_FILE=~/path/to/file
+gcreative studio app build <app-id> "$(cat brief.md)"
+```
+
+The agent gets the files of your app, works on a Linux computer at Google, and the result is saved in the app as
+a new version. In single steps: `studio agent run`, `agent status`, `agent wait`, `agent send` for follow-ups,
+`agent files`, `agent download` and `agent save`; `agent run` without an app starts from nothing.
+
+Runs on a project without billing are [not charged](https://ai.google.dev/gemini-api/docs/billing). The tool looks
+up the project behind your key before every run and refuses one that is billed, unless you pass `--allow-cost`.
+On the free tier Google may use what you send to improve its products, so keep confidential data out of it.
+Creating an empty app in AI Studio still takes a person.
+
 | Service | Plain HTTP | Through a Chrome page |
 |---|---|---|
 | Flow Music | everything, including making songs | nothing |
@@ -193,10 +213,12 @@ debugging port, AI agents and local files) and how to report a vulnerability pri
 | `GCREATIVE_DOWNLOADS` | Where downloads go (default `~/.gcreative/downloads`) |
 | `GCREATIVE_UPLOAD_DIRS` | Folders the MCP server may upload from, separated by `:` (default: the downloads folder and `~/.gcreative/uploads`) |
 | `GCREATIVE_CHROME` | Path to Chrome |
+| `GEMINI_API_KEY` | Your Gemini API key, only for `studio agent` and `studio app build` |
+| `GCREATIVE_GEMINI_KEY_FILE` | A file that holds this key, alone or as a `GEMINI_API_KEY=` line; goes first |
 | `GCREATIVE_HEADED=1` | Show the Chrome window for guarded steps instead of running it hidden |
 | `GCREATIVE_LOCK_WAIT` | Seconds to wait for another gcreative command on the same Chrome profile (default 600) |
 | `GCREATIVE_MCP_SERVICES` | MCP server: only these services, e.g. `flow,music` (default all) |
-| `GCREATIVE_MCP_MODE=compact` | MCP server: five generic tools instead of 404 |
+| `GCREATIVE_MCP_MODE=compact` | MCP server: five generic tools instead of 413 |
 
 ## Development
 

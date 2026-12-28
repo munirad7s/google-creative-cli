@@ -15,6 +15,7 @@ from gcreative.errors import AuthExpired, GCreativeError, ProfileBusy, RpcError
 from gcreative.session import GoogleSession
 
 from . import handover, ui
+from .agents import Agents
 from .dashboard import Dashboard
 from .drive import Drive
 from .generation import Generation
@@ -108,7 +109,7 @@ def _blobs(stream, requested):
     return result
 
 
-class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace):
+class StudioClient(Agents, Publishing, Library, Dashboard, Generation, Drive, Workspace):
     def __init__(self, session: GoogleSession):
         self.transport = Transport(session)
         self.profile = session.profile_name
@@ -521,6 +522,41 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
             raise GCreativeError("Snapshot rejected. Check for running tasks or concurrent edits.")
         return self._snapshot(app_id)
 
+    def _save_files(self, app_id, files, remove=(), expected=None):
+        """Save several files as one version and check every one of them."""
+        app = self.app_get(hosted(app_id))
+        _require_owner(app, app_id)
+        if not app["can_edit"]:
+            raise GCreativeError("Copy the read-only app before editing.")
+        snapshot = self._snapshot(app_id)
+        current = dict(field(snapshot, 4, []))
+        if expected is not None and current != expected:
+            raise GCreativeError(
+                "The app was changed in the meantime, so nothing was saved. The result can still be downloaded, "
+                "or saved in another app."
+            )
+        wanted = {_path(path): hashlib.sha256(data).hexdigest() for path, data in files.items()}
+        changed = sorted(path for path, digest in wanted.items() if current.get(path) != digest)
+        removed = sorted(path for path in remove if path in current)
+        if changed or removed:
+            trajectory = self._edit_trajectory(app_id)
+            changes = [
+                [p, current.get(p, ""), None, [str(len(files[p])), self.transport.upload(files[p])]]
+                for p in changed
+            ]
+            changes += [[p, current[p], []] for p in removed]
+            snapshot = self._save_changes(app_id, changes, trajectory)
+            after = dict(field(snapshot, 4, []))
+            if any(after.get(p) != wanted[p] for p in changed) or any(p in after for p in removed):
+                raise GCreativeError("Saved, but not every file could be verified. Compare the files first.")
+        return {
+            "app_id": app_id,
+            "url": app_url(app_id),
+            "version": _version(snapshot)["version"],
+            "changed": changed,
+            "removed": removed,
+        }
+
     def _change(self, app_id, path, data, expected_hash):
         _path(path)
         snapshot = self._snapshot(app_id)
@@ -733,7 +769,14 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
             if left <= 0:
                 break
             time.sleep(min(3, left))
-        return {"status": "needs_click", "open": url, "opened": opened, "next": do + note}
+        return {
+            "status": "needs_click",
+            "open": url,
+            "opened": opened,
+            "next": do + note,
+            "without_a_click": "studio app build works on an existing app through Google's official Gemini API, "
+            "studio agent run starts from nothing. Both need a Gemini API key.",
+        }
 
     def _into_app(self, app_id, prompt, attachments):
         """Files and long texts do not fit into an address: store them in the app and point to them."""

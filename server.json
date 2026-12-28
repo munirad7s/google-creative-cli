@@ -27,7 +27,7 @@
       "environmentVariables": [
         {
           "name": "GCREATIVE_MCP_MODE",
-          "description": "compact publishes five tools that search and run every action; full publishes all 404 tools",
+          "description": "compact publishes five tools that search and run every action; full publishes all 413 tools",
           "default": "compact",
           "choices": [
             "compact",
