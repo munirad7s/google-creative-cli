@@ -38,6 +38,12 @@ class Profile:
     def has_google_login(self) -> bool:
         return bool(self.cookie("SAPISID") and self.cookie("__Secure-1PSID"))
 
+    def chrome_must_renew(self) -> bool:
+        """On some computers (seen on macOS) Google ties the login to Chrome itself: the ...PSIDRTS cookies last
+        ten minutes and only Chrome can renew them. Rotating over HTTP looks fine there but changes nothing."""
+        soon = time.time() + 30
+        return any(c["name"].endswith("PSIDRTS") and 0 < (c.get("expires") or -1) < soon for c in self.cookies)
+
     def cookie_names(self, domain_suffix: str) -> list[str]:
         return sorted({c["name"] for c in self.cookies if c["domain"].lstrip(".").endswith(domain_suffix)})
 

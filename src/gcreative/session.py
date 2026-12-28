@@ -2,8 +2,8 @@
 
 Every service client goes through `GoogleSession.request`. When Google answers with a sign-in
 redirect or 401, the session first asks accounts.google.com to rotate the short-lived cookies
-over HTTP; if that is not enough it runs a hidden Chrome pass on the saved profile, then retries
-the request once.
+over HTTP and retries. If Google still wants a sign-in, or only Chrome can renew this login, it runs a
+hidden Chrome pass on the saved profile and retries once more.
 """
 
 import hashlib
@@ -146,26 +146,34 @@ class GoogleSession:
         if headers_fn:
             kwargs["headers"] = {**kwargs.get("headers", {}), **headers_fn()}
         response = self.client.request(method, url, **kwargs)
-        if retry_auth and looks_signed_out(response):
-            self.refresh()
+        if not retry_auth or not looks_signed_out(response):
+            return response
+        for force_browser in (False, True):
+            used_chrome = self.refresh(force_browser)
             if headers_fn:
                 kwargs["headers"] = {**kwargs.get("headers", {}), **headers_fn()}
             response = self.client.request(method, url, **kwargs)
-            if looks_signed_out(response) and response.status_code != 401:
-                raise AuthExpired("Google still asks for sign-in after a refresh. Run: gcreative login")
-        return response
+            if not looks_signed_out(response) or response.status_code == 401:
+                return response  # a 401 after a renewal is the service's own refusal, not a lost login
+            if used_chrome:
+                break
+        raise AuthExpired("Google still asks for sign-in after a refresh. Run: gcreative login")
 
-    def refresh(self, force_browser: bool = False) -> None:
+    def refresh(self, force_browser: bool = False) -> bool:
+        """Renew the short-lived cookies. True if that took a Chrome pass."""
         from gcreative.auth import login
 
         with self._lock:
-            if not force_browser and self._rotate():
+            if not force_browser and not self.profile.chrome_must_renew() and self._rotate():
                 self._persist()
+                used_chrome = False
             else:
                 self.profile = login.headless_refresh(self.profile_name)
                 self.client.cookies = cookie_jar(self.profile.cookies)
+                used_chrome = True
         for hook in self._refresh_hooks:
             hook()
+        return used_chrome
 
     def _rotate(self) -> bool:
         try:

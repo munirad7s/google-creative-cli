@@ -138,7 +138,9 @@ It is built the way [notebooklm-mcp-cli](https://github.com/jacob-bd/gemini-note
    for Flow, `*.clients6.google.com/$rpc` with a SAPISID hash for AI Studio and Pomelli, and Flow Music's
    own session.
 3. When Google's short-lived cookies age out, the tool rotates them over HTTP; if that is not enough, it
-   starts Chrome hidden on the saved profile for a few seconds so Google reissues them.
+   starts Chrome hidden on the saved profile for a few seconds so Google reissues them. On some computers
+   (seen on macOS) Google ties the login to Chrome, and only Chrome can renew it, every ten minutes. The tool
+   does that by itself, but it needs the profile for it: quit a Chrome window that is open on it (Cmd+Q).
 
 ### What needs a browser
 
@@ -146,12 +148,19 @@ Google protects some creation steps with an invisible bot check (reCAPTCHA or a 
 only a real browser page passes. **This tool never fakes, replays or works around those checks.** It runs
 those steps in a real Chrome page on your profile, the way you would click. Everything else is plain HTTP.
 
+If Google does not accept that page either (AI Studio often answers 403), you are asked for **one click**:
+`studio app create`, `studio chat send` and `studio app copy` open AI Studio in an ordinary Chrome window with
+your prompt filled in, wait until you have pressed Send, and go on with the IDs as usual. Long prompts and
+attachments are stored in the app as files first. Without a screen you get the prepared address to open
+anywhere. `--wait-click 0` does not wait and returns `"status": "needs_click"`. While the builder is working,
+`studio queue send` passes on further instructions without a browser and without a click.
+
 | Service | Plain HTTP | Through a Chrome page |
 |---|---|---|
 | Flow Music | everything, including making songs | nothing |
 | Pomelli | everything, including campaigns, photoshoots and promo videos | nothing |
 | Flow | projects, media, scenes, characters, models, pricing, exports, downloads | image and video generation, uploads, custom tool builds (hidden Chrome works) |
-| AI Studio | apps and their files, versions, downloads, saved prompts, token counting, code export, projects, usage, limits, billing, datasets, agent templates, Spaces | creating an app, builder chat, copying an app, chat and media generation, API key names, logs (needs a visible window: `GCREATIVE_HEADED=1`) |
+| AI Studio | apps and their files, versions, downloads, saved prompts, token counting, code export, projects, usage, limits, billing, datasets, agent templates, Spaces | creating an app, builder chat, copying an app (one click from you if Google refuses the page), chat and media generation, API key names, logs (these need a visible window: `GCREATIVE_HEADED=1`) |
 
 ## FAQ
 
@@ -185,7 +194,7 @@ debugging port, AI agents and local files) and how to report a vulnerability pri
 | `GCREATIVE_UPLOAD_DIRS` | Folders the MCP server may upload from, separated by `:` (default: the downloads folder and `~/.gcreative/uploads`) |
 | `GCREATIVE_CHROME` | Path to Chrome |
 | `GCREATIVE_HEADED=1` | Show the Chrome window for guarded steps instead of running it hidden |
-| `GCREATIVE_LOCK_WAIT` | Seconds to wait for a busy Chrome profile (default 600) |
+| `GCREATIVE_LOCK_WAIT` | Seconds to wait for another gcreative command on the same Chrome profile (default 600) |
 | `GCREATIVE_MCP_SERVICES` | MCP server: only these services, e.g. `flow,music` (default all) |
 | `GCREATIVE_MCP_MODE=compact` | MCP server: five generic tools instead of 404 |
 

@@ -15,6 +15,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import time
 import urllib.request
 from collections.abc import Iterator
@@ -25,6 +26,12 @@ from websockets.sync.client import connect
 
 from gcreative import paths
 from gcreative.errors import GCreativeError, ProfileBusy
+
+WINDOW_GRACE = 10.0  # seconds a Chrome that is just closing gets before its profile counts as in use
+IN_USE = (
+    "A Chrome window with the saved login is open ({}). Quit that Chrome (on a Mac press Cmd+Q, closing the "
+    "window is not enough) and run the command again."
+)
 
 CHROME_CANDIDATES = (
     "google-chrome",
@@ -76,15 +83,35 @@ def _singleton_owner_alive(user_data_dir: Path) -> bool:
     return True
 
 
-@contextlib.contextmanager
-def profile_lock(user_data_dir: Path, wait_seconds: float | None = None) -> Iterator[None]:
-    """One gcreative process at a time per Chrome profile, and never beside a running Chrome on it."""
-    if wait_seconds is None:
-        wait_seconds = float(os.environ.get("GCREATIVE_LOCK_WAIT", "600"))
+def _lock_path(user_data_dir: Path) -> Path:
     locks = paths.home() / "locks"
     locks.mkdir(exist_ok=True)
-    key = hashlib.sha1(str(user_data_dir.resolve()).encode()).hexdigest()[:16]
-    with open(locks / f"{key}.lock", "w") as handle:
+    return locks / (hashlib.sha1(str(user_data_dir.resolve()).encode()).hexdigest()[:16] + ".lock")
+
+
+def window_open(user_data_dir: Path) -> bool:
+    """True when a Chrome that no gcreative command started is running on this profile."""
+    if not _singleton_owner_alive(user_data_dir):
+        return False
+    with open(_lock_path(user_data_dir), "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    return True
+
+
+@contextlib.contextmanager
+def profile_lock(user_data_dir: Path, wait_seconds: float | None = None) -> Iterator[None]:
+    """One gcreative process at a time per Chrome profile, and never beside a running Chrome on it.
+
+    Another gcreative command finishes by itself, so that is worth waiting for. A person's window is not:
+    after a short grace the command says what to do instead of standing still.
+    """
+    if wait_seconds is None:
+        wait_seconds = float(os.environ.get("GCREATIVE_LOCK_WAIT", "600"))
+    with open(_lock_path(user_data_dir), "w") as handle:
         deadline = time.monotonic() + wait_seconds
         while True:
             try:
@@ -94,12 +121,11 @@ def profile_lock(user_data_dir: Path, wait_seconds: float | None = None) -> Iter
                 if time.monotonic() > deadline:
                     raise ProfileBusy(f"Another gcreative process is using {user_data_dir}.")
                 time.sleep(0.5)
+        grace = time.monotonic() + min(wait_seconds, WINDOW_GRACE)
         while _singleton_owner_alive(user_data_dir):
-            if time.monotonic() > deadline:
-                raise ProfileBusy(
-                    f"Chrome is already running on {user_data_dir}. Close that window and try again."
-                )
-            time.sleep(1)
+            if time.monotonic() > grace:
+                raise ProfileBusy(IN_USE.format(user_data_dir))
+            time.sleep(0.3)
         try:
             yield
         finally:
@@ -189,6 +215,38 @@ def _wait_for_devtools(chrome: RunningChrome, timeout: float = 30) -> None:
             return
         time.sleep(0.3)
     raise GCreativeError("Chrome started but its DevTools port did not open.")
+
+
+def open_window(user_data_dir: Path, url: str) -> subprocess.Popen | None:
+    """Open `url` in an ordinary Chrome window on the saved profile: no debugging port, nothing attached to it.
+
+    If a window of that profile is already open, it gets a new tab. None where there is no screen or Chrome
+    does not start.
+    """
+    if sys.platform.startswith("linux") and not (
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    ):
+        return None
+    user_data_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        process = subprocess.Popen(
+            [
+                find_chrome(),
+                f"--user-data-dir={user_data_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                url,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return None
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        if process.wait(timeout=2):
+            return None
+    return process
 
 
 def headless_default() -> bool:

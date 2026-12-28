@@ -12,12 +12,19 @@ import time
 from pathlib import Path
 
 import httpx
+from websockets.exceptions import WebSocketException
 
 from gcreative import paths
 from gcreative.auth import chrome, store
 from gcreative.errors import AuthExpired, GCreativeError, NotLoggedIn
 
 GOOGLE_SIGNIN = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F"
+REJECTED = "/signin/rejected"  # "This browser or app may not be secure"
+_GONE = (GCreativeError, OSError, WebSocketException)
+
+
+class _Rejected(Exception):
+    """Google does not accept a sign-in in a Chrome with a debugging port on this computer."""
 
 
 def _warmup_urls() -> list[str]:
@@ -34,8 +41,23 @@ def _visit(running: chrome.RunningChrome, urls: list[str], settle: float = 6.0) 
             cdp = chrome.Cdp(tab["webSocketDebuggerUrl"])
             cdp.send("Page.close")
             cdp.close()
-        except GCreativeError:
+        except _GONE:
             pass
+
+
+def _tabs(running: chrome.RunningChrome) -> list[str]:
+    """Addresses of the open tabs. None left means the person closed the window; on a Mac Chrome runs on."""
+    try:
+        return [t.get("url", "") for t in running.tabs()]
+    except OSError:
+        return []
+
+
+def _cookies(running: chrome.RunningChrome) -> list[dict]:
+    try:
+        return running.all_cookies()
+    except _GONE:
+        return []
 
 
 def _profile_for(name: str, chrome_dir: Path | None) -> store.Profile:
@@ -93,27 +115,75 @@ def interactive_login(
 
     profile = _profile_for(name, chrome_dir)
     wanted = [SERVICES[s] for s in (services or []) if SERVICES[s].own_login]
+    deadline = time.monotonic() + timeout
+    try:
+        return _login_in_watched_window(profile, wanted, deadline)
+    except _Rejected:
+        _say("Google does not accept the sign-in in this window. An ordinary Chrome window opens instead.")
+    return _login_in_ordinary_window(profile, wanted, deadline)
+
+
+def _login_in_watched_window(profile, wanted, deadline) -> store.Profile:
     with chrome.launch(Path(profile.chrome_profile_dir), headless=False, start_url=GOOGLE_SIGNIN) as running:
         _say("Sign in to Google in the Chrome window that opened.")
-        deadline = time.monotonic() + timeout
+        seen = False
         while True:
-            probe = store.Profile(name=name, cookies=running.all_cookies())
-            if probe.has_google_login():
+            tabs = _tabs(running)
+            seen = seen or bool(tabs)
+            if tabs and store.Profile(name=profile.name, cookies=_cookies(running)).has_google_login():
                 break
+            if any(REJECTED in url for url in tabs):
+                raise _Rejected
+            if seen and not tabs:
+                raise NotLoggedIn(
+                    "The Chrome window was closed before the Google sign-in was finished. Nothing was saved. "
+                    "Run: gcreative login"
+                )
             if time.monotonic() > deadline:
                 raise NotLoggedIn("Timed out waiting for the Google sign-in. Nothing was saved.")
-            time.sleep(2)
+            time.sleep(1)
         _say("Google sign-in found.")
         for service in wanted:
             running.open_tab(service.login_url)
             _say(f"Sign in to {service.title} in the new tab (use the same Google account).")
-            while not service.logged_in(running.all_cookies()):
+            while not service.logged_in(_cookies(running)):
+                if not _tabs(running):
+                    raise NotLoggedIn(
+                        f"The Chrome window was closed before the {service.title} sign-in was finished. "
+                        f"Run: gcreative login --service {service.key}"
+                    )
                 if time.monotonic() > deadline:
                     raise NotLoggedIn(f"Timed out waiting for the {service.title} sign-in.")
-                time.sleep(2)
+                time.sleep(1)
             _say(f"{service.title} sign-in found.")
         _visit(running, _warmup_urls())
         return _store_cookies(profile, running.all_cookies(), take={s.key for s in wanted})
+
+
+def _login_in_ordinary_window(profile, wanted, deadline) -> store.Profile:
+    """No debugging port, so nothing can be watched: the login is read after the person has quit Chrome."""
+    folder = Path(profile.chrome_profile_dir)
+    window = chrome.open_window(folder, GOOGLE_SIGNIN)
+    if window is None:
+        raise NotLoggedIn("No Chrome window could be opened here. Run gcreative login on a computer with a screen.")
+    for service in wanted:
+        chrome.open_window(folder, service.login_url)
+    also = "".join(f", then to {s.title} in the other tab" for s in wanted)
+    _say(f"Sign in to Google there{also}. When you are done, quit Chrome (on a Mac press Cmd+Q). I wait for that.")
+    while window.poll() is None or chrome.window_open(folder):
+        if time.monotonic() > deadline:
+            raise NotLoggedIn("Chrome is still open. Quit it and run gcreative login again; the sign-in is kept.")
+        time.sleep(1)
+    with chrome.launch(folder, headless=True) as running:
+        _visit(running, _warmup_urls())
+        cookies = running.all_cookies()
+    if not store.Profile(name=profile.name, cookies=cookies).has_google_login():
+        raise NotLoggedIn("Chrome was closed without a Google sign-in. Nothing was saved. Run: gcreative login")
+    signed_in = {s.key for s in wanted if s.logged_in(cookies)}
+    for service in wanted:
+        if service.key not in signed_in:
+            _say(f"{service.title} is not signed in yet. Run: gcreative login --service {service.key}")
+    return _store_cookies(profile, cookies, take=signed_in)
 
 
 def import_from_chrome_profile(name: str, chrome_dir: Path) -> store.Profile:
@@ -151,6 +221,7 @@ def status(name: str | None = None) -> dict:
         "chrome_profile_dir": profile.chrome_profile_dir,
         "cookies_age_hours": round(store.age_hours(profile), 2),
         "google_login": profile.has_google_login(),
+        "session": "renews on the next call" if profile.chrome_must_renew() else "ready",
         "services": {
             key: (s.logged_in(profile.cookies) if s.own_login else profile.has_google_login())
             for key, s in SERVICES.items()

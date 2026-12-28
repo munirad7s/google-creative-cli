@@ -317,8 +317,8 @@ def test_guarded_actions(monkeypatch, client):
         )
 
     page.wait_for_timeout.side_effect = denied
-    with pytest.raises(GCreativeError, match="403"):
-        client.app_copy(APP, NAME)
+    with pytest.raises(ui.NotSent, match="403"):
+        ui.submit("test", app_id=APP, copy=True, name=NAME)
 
 
 def test_chat(client, monkeypatch):

@@ -12,14 +12,36 @@ from .protocol import HOME, app_url, field
 
 FRAMEWORKS = ["React", "Next.js", "Angular", "XR Blocks", "Android"]
 MODELS = [
-    "Gemini 4 Neon",
-    "Gemini 4 Hydrogen",
+    "Gemini Neon",
+    "Gemini Helium",
+    "Gemini Hydrogen",
     "Gemini 3.5 Flash Lite",
     "Gemini Flash Latest",
     "Gemini Flash-Lite Latest",
 ]
+MODES = ("default", "plan", "max")
 START = ("StreamRunAgentTask", "CodeAssistantOffline")
 CREATE = ("CreateApplet", "ForkApplet")
+
+
+class NotSent(GCreativeError):
+    """The automated page did not get the message through. `result` holds what it had achieved until then."""
+
+    def __init__(self, message, result):
+        super().__init__(message)
+        self.result = result
+
+
+def model_name(name):
+    """The name as Build shows it now: Google dropped the generation from "Gemini 4 Neon" and its siblings."""
+    return re.sub(r"^Gemini \d+(?:\.\d+)? (?=(?:Neon|Helium|Hydrogen)$)", "Gemini ", name.strip())
+
+
+def check(model="", framework="", mode="default"):
+    if mode not in MODES or model and model_name(model) not in MODELS:
+        raise GCreativeError("Choose a supported mode and free model from build options.")
+    if framework and framework not in FRAMEWORKS:
+        raise GCreativeError("Choose a framework from build options.")
 
 
 def _method(response):
@@ -54,7 +76,7 @@ def _configure(page, existing, model, framework, mode, attachments):
             if value:
                 page.locator(".cdk-overlay-pane mat-select").nth(index).click()
                 page.get_by_role(
-                    "option", name=re.compile("^" + re.escape(value) + r"( \(default\))?$")
+                    "option", name=re.compile("^" + re.escape(value) + r"(?: \(default\)| New)?$")
                 ).click()
         page.keyboard.press("Escape")
     if mode != "default":
@@ -80,10 +102,8 @@ def submit(
     new_chat=False,
     name="",
 ):
-    if mode not in ("default", "plan", "max") or model and model not in MODELS:
-        raise GCreativeError("Choose a supported mode and free model from build options.")
-    if framework and framework not in FRAMEWORKS:
-        raise GCreativeError("Choose a framework from build options.")
+    check(model, framework, mode)
+    model = model_name(model)
     files = [str(attachment(p)) for p in attachments or []]
     if not copy and not prompt.strip():
         raise GCreativeError("Provide a nonempty prompt.")
@@ -164,8 +184,8 @@ def submit(
     detail = ", ".join(rejected) or "No confirmed response from the Build UI"
     if result.get("app_id"):
         detail += f" (app {result['app_id']})"
-    raise GCreativeError(
-        detail + ". Check recent apps and history before retrying. No automatic resubmission."
+    raise NotSent(
+        detail + ". Check recent apps and history before retrying. No automatic resubmission.", result
     )
 
 

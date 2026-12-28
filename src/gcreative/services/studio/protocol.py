@@ -217,6 +217,7 @@ def turn(row):
         "kind": kind,
         "generation_id": field(row, 16),
         "timestamp": field(row, 6),
+        "finished": field(row, 7),
         "author": field(content, 1),
         "model": field(row, 13),
         "message_id": field(row, 14),
@@ -228,6 +229,43 @@ def turn(row):
         "state": field(row, 12),
         "lifecycle": field(field(row, 21), 0),
     }
+
+
+LIFECYCLE = {1: "running", 2: "completed", 3: "canceled", 4: "failed"}
+_WORK = {"message", "tool", "action", "error", "event"}
+
+
+def when(event, key="timestamp"):
+    """The time of a chat event as a pair that can be compared."""
+    stamp = event.get(key) or [0, 0]
+    return int(stamp[0] or 0), int(field(stamp, 1, 0))
+
+
+def quiet_seconds(events, now):
+    """How long nothing has happened in these events. None without any time stamp."""
+    latest = max((when(e, key)[0] for e in events for key in ("timestamp", "finished")), default=0)
+    return max(0, round(now - latest)) if latest else None
+
+
+def progress(events, now):
+    """State of the newest message in a chat.
+
+    AI Studio keeps one generation ID per chat, so the saved result of an earlier message says nothing about
+    the current one: anything that happens after a snapshot means the builder is working again. A failed step
+    is part of normal work; it only counts as the end when nothing follows it for a minute.
+    """
+    status = "unknown"
+    for event in events:
+        if event["lifecycle"]:
+            status = LIFECYCLE.get(event["lifecycle"], "unknown")
+        elif event["kind"] == "snapshot" and event["state"] == 1:
+            status = "completed"
+        elif event["kind"] in _WORK:
+            status = "running"
+    if events and events[-1]["kind"] == "error":
+        age = quiet_seconds(events[-1:], now)
+        status = "failed" if age is None or age > 60 else "running"
+    return status
 
 
 def guard(confirm, target):

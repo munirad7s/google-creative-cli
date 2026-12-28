@@ -110,7 +110,7 @@ def test_session_reports_api_refusal_and_real_signout_differently(monkeypatch):
     )
     with pytest.raises(AuthExpired):
         session.request("GET", "https://labs.google.com/pomelli/")
-    assert len(refreshed) == 2
+    assert len(refreshed) == 3  # once for the 401; twice for the sign-in page: over HTTP, then through Chrome
 
 
 def test_cookie_jar_keeps_secure_flag_and_refuses_plain_http():

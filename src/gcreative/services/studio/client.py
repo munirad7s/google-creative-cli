@@ -8,27 +8,33 @@ import time
 import zipfile
 from pathlib import Path
 
+import httpx
+
 from gcreative import paths
-from gcreative.errors import GCreativeError
+from gcreative.errors import AuthExpired, GCreativeError, ProfileBusy
 from gcreative.session import GoogleSession
 
-from . import ui
+from . import handover, ui
 from .dashboard import Dashboard
 from .drive import Drive
 from .generation import Generation
-from .library import Library, display_name, nonempty
+from .library import Library, attachment, display_name, nonempty
 from .protocol import (
     AGENT,
     CONTROL,
+    LIFECYCLE,
     Transport,
     app_url,
     field,
     guard,
     hosted,
     metadata,
+    progress,
+    quiet_seconds,
     recent,
     safe_url,
     turn,
+    when,
 )
 from .publishing import Publishing
 from .workspace import Workspace
@@ -590,31 +596,26 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         return events
 
     def job_status(self, app_id: str, generation_id: str = "", trajectory_id: str = "") -> dict:
-        """Read a Build job by app ID and optional generation and chat IDs. No credits."""
+        """Read a Build job by app ID and optional generation and chat IDs. quiet_seconds tells how long nothing
+        has happened. No credits."""
         events = self.chat_history(app_id, trajectory_id)
         if not generation_id:
             generation_id = next((e["generation_id"] for e in reversed(events) if e["generation_id"]), "")
         turns = [e for e in events if generation_id and e["generation_id"] == generation_id]
-        status = "unknown"
-        for e in turns:
-            if e["lifecycle"]:
-                status = {1: "running", 2: "completed", 3: "canceled", 4: "failed"}.get(
-                    e["lifecycle"], "unknown"
-                )
-            elif e["kind"] == "error":
-                status = "failed"
-            elif e["kind"] == "snapshot" and e["state"] == 1:
-                status = "completed"
-            elif status == "unknown":
-                status = "running"
+        now = time.time()
+        status = progress(turns, now)
         if status in ("unknown", "running"):
             jobs = self._call("ListCodeAssistantOfflineGenerations", [None, None, [1, 2], app_id])
             for job in field(jobs, 0, []):
                 if job[0] == generation_id:
-                    status = {1: "running", 2: "completed", 3: "canceled", 4: "failed"}.get(
-                        field(job[1], 0), status
-                    )
-        return {"app_id": app_id, "generation_id": generation_id, "status": status, "events": len(turns)}
+                    status = LIFECYCLE.get(field(job[1], 0), status)
+        return {
+            "app_id": app_id,
+            "generation_id": generation_id,
+            "status": status,
+            "events": len(turns),
+            "quiet_seconds": quiet_seconds(turns, now),
+        }
 
     def job_cancel(self, app_id: str, generation_id: str, offline: bool = False) -> dict:
         """Stop an active generation by app and generation IDs. No extra credits. Quota already used may count."""
@@ -648,7 +649,11 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
                 return {**job, "timed_out": True}
             time.sleep(min(left, interval))
 
-    def _started(self, result, previous, name=""):
+    def _started(self, result, since=None, name=""):
+        """Complete the IDs of a message that has just been sent. `since` is the newest event before it: a
+        follow-up keeps the generation ID of its chat, so only the time tells it from the message before."""
+        if result.get("status") == "needs_click":
+            return result
         app_id = hosted(result["app_id"])
         if name:
             try:
@@ -666,7 +671,7 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
                     (
                         t["generation_id"]
                         for t in reversed(turns)
-                        if t["generation_id"] and t["generation_id"] not in previous
+                        if t["generation_id"] and (since is None or when(t) > since)
                     ),
                     None,
                 )
@@ -677,6 +682,91 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         if not result.get("generation_id"):
             result["warning"] = "Generation ID pending. Check chat history before submitting again."
         return {**result, "url": app_url(app_id), "status": "submitted"}
+
+    def _newest(self, app_id):
+        return max((when(e) for e in self.chat_history(app_id, limit=20)), default=(0, 0))
+
+    def _sent(self, app_id, since):
+        """The message a person or the page has sent in this app after `since`, if any."""
+        for event in reversed(self.chat_history(app_id, limit=20)):
+            if (event["kind"], event["author"]) == ("message", "user") and event["generation_id"]:
+                return (
+                    {"app_id": app_id, "generation_id": event["generation_id"]}
+                    if when(event) > since
+                    else None
+                )
+        return None
+
+    def _created(self, known):
+        """An own app that was not there before, if any."""
+        fresh = [a["app_id"] for a in self.app_list("hosted") if a["owner"] and a["app_id"] not in known]
+        return {"app_id": fresh[0]} if fresh else None
+
+    def _hand_over(self, page, text, started, wait_click, do):
+        """Open the prepared page in the person's own Chrome and wait until they have pressed Send."""
+        url = handover.address(page, text)
+        opened = handover.open_page(self.profile, url)
+        ready = "with everything filled in" if text else "with the app"
+        handover.say(
+            "Google does not accept this from an automated page, so it needs one click from you. "
+            + (
+                f"An ordinary Chrome window has opened {ready}.\n{do}"
+                if opened
+                else f"Open this address in a browser signed in as {handover.account(self.profile)}:\n{url}\n{do}"
+            )
+            + (f"\nWaiting up to {wait_click} seconds for it." if started and wait_click > 0 else "")
+        )
+        note = ""
+        deadline = time.monotonic() + max(0, wait_click)
+        while started and wait_click > 0:
+            try:
+                result = started()
+            except (ProfileBusy, AuthExpired):
+                note = " The start cannot be watched from here while that window is open."
+                break
+            except (GCreativeError, httpx.HTTPError):
+                result = None  # a hiccup of the network or the service; the person may be about to click
+            if result:
+                return result
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(3, left))
+        return {"status": "needs_click", "open": url, "opened": opened, "next": do + note}
+
+    def _into_app(self, app_id, prompt, attachments):
+        """Files and long texts do not fit into an address: store them in the app and point to them."""
+        names = []
+        for path in attachments or []:
+            file = attachment(path)
+            name = "attachments/" + re.sub(r"[^\w.-]+", "-", file.name)
+            self.file_write(app_id, name, base64.b64encode(file.read_bytes()).decode(), "base64")
+            names.append(name)
+        text = prompt + ("\n\nThe attached files are in this project: " + ", ".join(names) if names else "")
+        if handover.fits(app_url(app_id), text):
+            return text
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        saved = {f["path"]: f["sha256"] for f in self.file_list(app_id)}
+        number = 1
+        while saved.get(name := f"PROMPT{'' if number == 1 else f'-{number}'}.md", digest) != digest:
+            number += 1
+        self.file_write(app_id, name, text)
+        return f"Read the whole file {name} in this project first, then do exactly what it says."
+
+    @staticmethod
+    def _click(model, mode, extra=""):
+        choose = [f"choose the model {ui.model_name(model)} in Settings"] if model else []
+        choose += [f"choose {mode.title()} next to Send"] if mode != "default" else []
+        before = "".join(step + ", then " for step in choose)
+        step = f"{before}press Send (the black arrow).{extra}"
+        return step[0].upper() + step[1:]
+
+    def _send_in_app(self, app_id, prompt, attachments, wait_click, model, mode):
+        text = self._into_app(app_id, prompt, attachments)
+        since = self._newest(app_id)
+        return self._hand_over(
+            app_url(app_id), text, lambda: self._sent(app_id, since), wait_click, self._click(model, mode)
+        )
 
     def app_create(
         self,
@@ -690,9 +780,13 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         attachments: list[str] | None = None,
         features: list[str] | None = None,
         instructions: str = "",
+        wait_click: int = 120,
     ) -> dict:
         """Start a free Build generation using a prompt or surprise, optional template slug and file paths.
+        If Google refuses the automatic way, Build opens in your own Chrome with everything filled in and this
+        waits up to wait_click seconds for your click on Send; without it the status is needs_click.
         Uses Build quota. No credit purchase. Check job status by returned IDs."""
+        ui.check(model, framework, mode)
         if name:
             name = display_name(name)
         if not (prompt.strip() or features or template or surprise):
@@ -714,13 +808,35 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
             if framework:
                 raise GCreativeError("The template determines the framework.")
             source = "bundled/" + template.removeprefix("bundled/")
-            return self.app_copy(source, name, prompt, model, mode, attachments)
+            return self.app_copy(source, name, prompt, model, mode, attachments, wait_click)
         if name:
             prompt = f"{name}\nName the app exactly {name}.\n{prompt}"
-        result = ui.submit(
-            self.profile, prompt=prompt, model=model, framework=framework, mode=mode, attachments=attachments
-        )
-        return self._started(result, set(), name)
+        try:
+            result = ui.submit(
+                self.profile,
+                prompt=prompt,
+                model=model,
+                framework=framework,
+                mode=mode,
+                attachments=attachments,
+            )
+        except (ui.NotSent, ProfileBusy) as refusal:
+            half_done = getattr(refusal, "result", {}).get("app_id")
+            if half_done:  # the app exists, only the message is missing
+                result = self._send_in_app(half_done, prompt, attachments, wait_click, model, mode)
+            elif not handover.fits(ui.HOME, prompt):
+                raise GCreativeError(
+                    f"{refusal} The prompt is too long to prepare the page for you: start the app with a short "
+                    "prompt, then send the long one with studio chat send, which stores it in the app."
+                ) from None
+            else:
+                extra = f" Choose the framework {framework} in Settings first." if framework else ""
+                if attachments:
+                    extra += " Add your files with the plus button first: " + ", ".join(map(str, attachments))
+                known = {a["app_id"] for a in self.app_list("hosted")}
+                do = self._click(model, mode, extra)
+                result = self._hand_over(ui.HOME, prompt, lambda: self._created(known), wait_click, do)
+        return self._started(result, None, name)
 
     def app_copy(
         self,
@@ -730,21 +846,31 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         model: str = "",
         mode: str = "default",
         attachments: list[str] | None = None,
+        wait_click: int = 120,
     ) -> dict:
         """Copy an app or bundled/slug and optionally remix the copy with a prompt. Copy is free.
-        An optional edit uses Build quota, no credit purchase."""
+        If Google refuses the automatic way, the app opens in your own Chrome and this waits up to wait_click
+        seconds for you to copy it there. An optional edit uses Build quota, no credit purchase."""
+        ui.check(model, "", mode)
         if name:
             name = display_name(name)
         if prompt:
             nonempty(prompt)
-        result = ui.submit(self.profile, app_id=app_id, copy=True, name=name)
+        try:
+            result = ui.submit(self.profile, app_id=app_id, copy=True, name=name)
+        except (ui.NotSent, ProfileBusy):
+            known = {a["app_id"] for a in self.app_list("hosted")}
+            do = "Press Remix at the top right and confirm the copy."
+            result = self._hand_over(app_url(app_id), "", lambda: self._created(known), wait_click, do)
+            if result.get("status") == "needs_click":
+                return result
         target = hosted(result["app_id"])
         if target == app_id:
             raise GCreativeError("No distinct copy ID returned.")
         if name:
             self.app_settings(target, name)
         if prompt:
-            return self.chat_send(target, prompt, model, mode, attachments)
+            return self.chat_send(target, prompt, model, mode, attachments, wait_click=wait_click)
         return {"app_id": target, "url": app_url(target)}
 
     def chat_send(
@@ -755,24 +881,43 @@ class StudioClient(Publishing, Library, Dashboard, Generation, Drive, Workspace)
         mode: str = "default",
         attachments: list[str] | None = None,
         new_chat: bool = False,
+        wait_click: int = 120,
     ) -> dict:
         """Edit a hosted app you own with a prompt, optionally in a new chat with local attachments.
+        If Google refuses the automatic way, the app opens in your own Chrome with the message filled in (long
+        texts and files are stored in the app) and this waits up to wait_click seconds for your click on Send;
+        without it the status is needs_click. While the builder works, queue send needs no click.
         Uses free Build quota, no credit purchase. Poll by returned IDs."""
-        app = self.app_get(hosted(app_id))
-        _require_owner(app, app_id)
-        if not app["can_edit"]:
-            raise GCreativeError("Copy the read-only app before editing.")
-        previous = {e["generation_id"] for e in self.chat_history(app_id)}
-        result = ui.submit(
-            self.profile,
-            app_id=app_id,
-            prompt=prompt,
-            model=model,
-            mode=mode,
-            attachments=attachments,
-            new_chat=new_chat,
-        )
-        return self._started(result, previous)
+        ui.check(model, "", mode)
+        nonempty(prompt)
+        page = app_url(hosted(app_id))
+        try:
+            app = self.app_get(app_id)
+            _require_owner(app, app_id)
+            if not app["can_edit"]:
+                raise GCreativeError("Copy the read-only app before editing.")
+            since = self._newest(app_id)
+        except ProfileBusy:
+            # Their own window is open and only Chrome can renew this login: use that window, unwatched.
+            if attachments or not handover.fits(page, prompt):
+                raise
+            return self._hand_over(page, prompt, None, 0, self._click(model, mode))
+        try:
+            result = ui.submit(
+                self.profile,
+                app_id=app_id,
+                prompt=prompt,
+                model=model,
+                mode=mode,
+                attachments=attachments,
+                new_chat=new_chat,
+            )
+        except (ui.NotSent, ProfileBusy):
+            # An unclear answer may still have started the builder, so look before asking for a click.
+            result = self._sent(app_id, since) or self._send_in_app(
+                app_id, prompt, attachments, wait_click, model, mode
+            )
+        return self._started(result, since)
 
     def queue_send(self, app_id: str, generation_id: str, prompt: str) -> dict:
         """Queue a text instruction for a currently running task. Needs app and generation IDs.
